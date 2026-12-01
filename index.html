@@ -101,7 +101,7 @@ details.sec>summary h2{display:inline}details.sec>summary::after{content:' ▸';
 .cd.has{background:#eef6f1}.cd.today{border:2px solid #1f6f4a}.cd.sel{background:#1f6f4a;color:#fff}.cd.sel i,.cd.sel small{color:#fff}
 </style>
 <script>
-const KEY='ebikeRental.v2';const APP_VER='v31';
+const KEY='ebikeRental.v2';const APP_VER='v32';
 const TABS=[['dash','Сводка'],['overdue','Просрочки'],['rentals','Аренды'],['bikes','Велосипеды'],['clients','Арендаторы'],['docs','Договоры'],['data','Данные']];
 const ST={free:'свободен',rent:'в аренде',buyout:'выкуп',owned:'выкуплен',repair:'ремонт'};
 const ST_CLS={free:'free',rent:'rent',buyout:'buyout',owned:'owned',repair:'repair'};
@@ -168,9 +168,7 @@ function debtBox(rent,pen,ex,id,who,bt){bt=bt||[];const xs=ex.reduce((s,e)=>s+ex
  if(!xs&&!bs)return `<span class="${tot?'debt':''}">${rub(tot)}</span>`;
  return `<span class="dbx" id="dbx_${id}"><span class="debt">${rub(tot)}</span>${dbList(rent,pen,ex,who,bt)}</span>`}
 /* сводка: общий долг по видам — аренда велосипедов, АКБ, ремонты и доп. */
-function dashDebt(rent,ex,bt){const xs=ex.reduce((s,e)=>s+exLeft(e),0),bs=bt.reduce((s,b)=>s+b.debt,0),tot=rent+xs+bs;
- if(!xs&&!bs)return `<span class="${tot?'debt':''}">${rub(tot)}</span>`;
- return `<span class="dbx" id="dbx_dash"><span class="debt">${rub(tot)}</span><div class="dbl"><div><span>Аренда велосипедов</span><b>${rub(rent)}</b></div>${bs?`<div><span>🔋 АКБ (${bt.length})</span><b>${rub(bs)}</b></div>`:''}${xs?`<div><span>Ремонты и доп. (${ex.length})</span><b>${rub(xs)}</b></div>`:''}<div class="dbt"><span>Итого</span><b>${rub(tot)}</b></div></div></span>`}
+function dashDebt(rent,ex,bt){const tot=rent+ex.reduce((s,e)=>s+exLeft(e),0)+bt.reduce((s,b)=>s+b.debt,0);return `<span class="${tot?'debt':''}">${rub(tot)}</span>`}
 function openClient(id){CF='all';BF.q='';tab='clients';cur=null;render();const d=document.querySelector(`#app details.ccard[data-id="${id}"]`);if(d){d.open=true;d.scrollIntoView({block:'start'})}}
 /* миграция старых данных */
 /* однократно: удалить демо-данные (флаг demo), записи пользователя не трогаем */

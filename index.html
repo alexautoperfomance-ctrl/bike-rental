@@ -35,6 +35,7 @@ header{padding-top:calc(12px + env(safe-area-inset-top));padding-left:calc(16px 
 .big .dbx>summary .debt{font-size:inherit}.big .dbl{font-size:.82rem;font-weight:400}
 .exs{margin:6px 0;padding:6px 8px;border:1px solid #e2d6fb;border-radius:8px;background:#faf8ff}.exh{display:flex;align-items:center;justify-content:space-between;gap:6px}.exh .btn{margin:0}
 .st.part{background:#fde7c4;color:#8a5300}.xb.bt{background:#1f6f4a}.dbx{display:inline-block;vertical-align:top}.dbx>.debt{margin-right:4px}.bts{margin:6px 0;padding:6px 8px;border:1px solid #cfe6d9;border-radius:8px;background:#f5fbf7}.bts .exh b{color:#1f6f4a}.ln.bt>summary .lc.m{color:#1d2433}.st.done{background:#e4ecff;color:#2741a0}.btw{display:flex;flex-wrap:wrap;gap:3px;margin:4px 0}.btw i{font-style:normal;font-size:.68rem;padding:1px 5px;border-radius:6px;background:#eceff3;color:#667}.btw i.paid{background:#d6f5e3;color:#16683f}.btw i.debt{background:#fbd9d5;color:#a52a1d}.btw i.part{background:#fde7c4;color:#8a5300}.ln.ex>summary .lc.m{color:#1d2433}
+.bkl{margin:4px 0 8px;padding:6px 9px;border-radius:8px;font-size:.88rem;background:#d6f5e3;color:#16683f}.bkl.old{background:#fde7c4;color:#8a5300}.bkl.none{background:#fbd9d5;color:#a52a1d}.bkb{display:flex;flex-wrap:wrap;gap:6px}.bkb .btn{margin:0;flex:1 1 auto}
 </style></head><body>
 <header style="display:flex;align-items:center;justify-content:space-between;gap:8px"><h1>⚡🚲 Аренда электровелосипедов</h1><button id="eye" onclick="toggleMask()" title="Скрыть/показать суммы" style="background:#ffffff26;border:0;color:#fff;font-size:1.25rem;border-radius:8px;padding:4px 10px;cursor:pointer;flex:none">👁</button></header>
 <div id="viewer" onclick="this.style.display='none'" style="display:none;position:fixed;inset:0;background:#000e;z-index:99;align-items:center;justify-content:center;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)"><img id="viewerImg" style="max-width:100%;max-height:100%"></div>
@@ -101,7 +102,7 @@ details.sec>summary h2{display:inline}details.sec>summary::after{content:' ▸';
 .cd.has{background:#eef6f1}.cd.today{border:2px solid #1f6f4a}.cd.sel{background:#1f6f4a;color:#fff}.cd.sel i,.cd.sel small{color:#fff}
 </style>
 <script>
-const KEY='ebikeRental.v2';const APP_VER='v32';
+const KEY='ebikeRental.v2';const APP_VER='v33';
 const TABS=[['dash','Сводка'],['overdue','Просрочки'],['rentals','Аренды'],['bikes','Велосипеды'],['clients','Арендаторы'],['docs','Договоры'],['data','Данные']];
 const ST={free:'свободен',rent:'в аренде',buyout:'выкуп',owned:'выкуплен',repair:'ремонт'};
 const ST_CLS={free:'free',rent:'rent',buyout:'buyout',owned:'owned',repair:'repair'};
@@ -575,17 +576,52 @@ function csvData(kind){if(kind==='bikes')return [['Номер','Марка','М�
   db.clients.forEach(c=>(c.bats||[]).forEach(a=>a.payments.forEach(p=>R.push([p.date,p.amount,p.method,p.note,c.name,c.phone,a.bikeId?bike(a.bikeId).num:'','','АКБ: '+a.title]))));R.splice(1,R.length,...R.slice(1).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))));return R}
  return [['Арендатор','Телефон','Велосипед','VIN','Дней просрочки','Долг аренды','Пеня','АКБ','Доп. начисления','Итого'],...odList().map(({r,c,cl,ex,xs,bt,bs,tot})=>{const od=c&&c.debt>0;return [cl.name,cl.phone,r?bike(r.bikeId).num:'',r?bike(r.bikeId).vin:'',od?c.odDays:0,od?c.debt:0,od?c.penalty:0,bs?bs+' ('+bt.map(b=>b.title+' '+b.debt).join('; ')+')':0,xs?xs+' ('+ex.map(e=>e.title+' '+exLeft(e)).join('; ')+')':0,tot]})]}
 const exportCSV=k=>download(k+'-'+today()+'.csv',csv(csvData(k)),'text/csv');
-V.data=()=>`<div class="card"><h2>Настройки</h2><div class="row"><div><label>Пеня за день просрочки, ₽ (0 — без пени)</label><input type="number" min="0" value="${db.settings.penaltyPerDay}" onchange="db.settings.penaltyPerDay=+this.value;save()"></div><div><label>Ставка в неделю по умолчанию, ₽</label><input type="number" value="${db.settings.defaultWeekly}" onchange="db.settings.defaultWeekly=+this.value;save()"></div></div></div>
+V.data=()=>`${bkCard()}<div class="card"><h2>Настройки</h2><div class="row"><div><label>Пеня за день просрочки, ₽ (0 — без пени)</label><input type="number" min="0" value="${db.settings.penaltyPerDay}" onchange="db.settings.penaltyPerDay=+this.value;save()"></div><div><label>Ставка в неделю по умолчанию, ₽</label><input type="number" value="${db.settings.defaultWeekly}" onchange="db.settings.defaultWeekly=+this.value;save()"></div></div></div>
  <div class="card"><h2>Экспорт CSV</h2><button class="btn" onclick="exportCSV('bikes')">Велосипеды</button><button class="btn" onclick="exportCSV('payments')">Платежи</button><button class="btn" onclick="exportCSV('debts')">Долги</button></div>
- <div class="card"><h2>Резервная копия</h2><button class="btn" onclick="backup()">Скачать JSON (с фото)</button><div class="muted">Фото в базе: ${PHOTOS.size} — файл копии может быть большим (~150–300 КБ на фото).</div><label>Восстановить из JSON</label><input type="file" accept=".json,application/json" onchange="restore(this.files[0])"></div>
  <div class="card"><h2>Добавить из файла</h2><p class="muted">Импорт JSON (формат bike-import-v1 или резервная копия) с ОБЪЕДИНЕНИЕМ: ничего не удаляется, дубли (VIN; телефон/ФИО) пропускаются.</p><button class="btn" onclick="document.getElementById('mergeIn').click()">Добавить из файла</button><input type="file" id="mergeIn" hidden accept=".json,application/json" onchange="mergeFile(this.files[0]);this.value=''"></div>
  <div class="muted" id="appVer" style="text-align:center;margin:4px 0">Версия ${APP_VER}</div><div class="card"><h2>Очистка</h2><button class="btn sec" onclick="if(confirm('Стереть ВСЕ данные?')){db={settings:db.settings,bikes:[],clients:[],rentals:[]};save();gcPhotos();render()}">Стереть всё</button></div>`;
-function backup(){const ph={};PHOTOS.forEach((v,k)=>ph[k]=v);const json=JSON.stringify({...db,photoData:ph});
- const mb=json.length/1048576;if(mb>5&&!confirm('Резервная копия ≈ '+mb.toFixed(1)+' МБ из-за фото. Скачать?'))return;download('ebike-backup-'+today()+'.json',json,'application/json')}
-function restore(f){if(!f)return;f.text().then(async t=>{const d=JSON.parse(t);if(!Array.isArray(d.bikes)||!Array.isArray(d.clients)||!Array.isArray(d.rentals))throw 0;
- if(!confirm('Заменить текущие данные?'+(d.photoData?' Фото в копии: '+Object.keys(d.photoData).length:'')))return;const ph=d.photoData||{};delete d.photoData;
- for(const id of [...PHOTOS.keys()])await delPhoto(id);for(const [k,v] of Object.entries(ph))await putPhoto(k,v);
- db=d;db.settings=db.settings||{penaltyPerDay:0,defaultWeekly:3500};db.bikes.forEach(b=>{b.tracker=b.tracker||'';b.photos=b.photos||[];for(const k of ['brand','battery1','battery2'])b[k]=b[k]||''});db.clients.forEach(normClient);db.rentals.forEach(r=>{normRental(r);if(!Array.isArray(r.terms))r.terms=[];autoFix(r)});save();render();alert('Восстановлено')}).catch(e=>{console.warn(e);alert('Неверный файл')})}
+/* ===== Резервная копия (v33): ОДИН файл velo-backup-ГГГГ-ММ-ДД-ЧЧММ.json — все данные программы (localStorage ebikeRental.v2: велосипеды, арендаторы,
+   аренды и платежи, АКБ в аренду, доп. начисления, данные арендодателя для договоров, настройки) + все фото (IndexedDB ebikePhotos) + настройки вида.
+   Формат совместим со старыми ebike-backup-*.json: те же поля верхнего уровня + photoData, плюс _backup (дата, версия, счётчики).
+   iPhone: файл отдаётся через меню «Поделиться» (navigator.share) → «Сохранить в Файлы»; если нельзя — обычное скачивание. ===== */
+const LBK='ebikeRental.lastBackup',PREF_KEYS=['ebikeRental.cfilter'];
+const p2=n=>String(n).padStart(2,'0');
+const bkStamp=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())+'-'+p2(d.getHours())+p2(d.getMinutes());
+const fdt=iso=>{const d=new Date(iso);return isNaN(d)?'—':p2(d.getDate())+'.'+p2(d.getMonth()+1)+'.'+d.getFullYear()+' '+p2(d.getHours())+':'+p2(d.getMinutes())};
+function bkCounts(d,ph){const C=d.clients||[],R=d.rentals||[],n=(a,f)=>a.reduce((s,x)=>s+f(x),0);
+ return {bikes:(d.bikes||[]).length,clients:C.length,rentals:R.length,payments:n(R,r=>(r.payments||[]).length),
+  bats:n(C,c=>(c.bats||[]).length),batPays:n(C,c=>n(c.bats||[],a=>(a.payments||[]).length)),
+  extras:n(C,c=>(c.extras||[]).length),extraPays:n(C,c=>n(c.extras||[],e=>(e.payments||[]).length)),photos:Object.keys(ph||{}).length}}
+const bkText=k=>`• велосипедов: ${k.bikes}\n• арендаторов: ${k.clients}\n• аренд: ${k.rentals} (платежей: ${k.payments})\n• АКБ в аренду: ${k.bats} (оплат: ${k.batPays})\n• доп. начислений: ${k.extras} (оплат: ${k.extraPays})\n• фото: ${k.photos}`;
+const phObjAll=()=>{const o={};PHOTOS.forEach((v,k)=>o[k]=v);return o};
+function bkBuild(){const ph=phObjAll(),now=new Date(),prefs={};PREF_KEYS.forEach(k=>{try{const v=localStorage.getItem(k);if(v!=null)prefs[k]=v}catch(e){}});
+ const d=JSON.parse(JSON.stringify(db));
+ return {name:'velo-backup-'+bkStamp(now)+'.json',json:JSON.stringify({...d,photoData:ph,_backup:{app:'velo-bike-rental',format:1,ver:APP_VER,date:now.toISOString(),counts:bkCounts(d,ph),prefs}})}}
+function bkDone(){try{localStorage.setItem(LBK,new Date().toISOString())}catch(e){}if(tab==='data')render()}
+async function backup(){let b;try{b=bkBuild()}catch(e){alert('Не удалось собрать копию: '+(e.message||e));return}
+ let file=null;try{file=new File([b.json],b.name,{type:'application/json'})}catch(e){}
+ if(file&&navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){
+  try{await navigator.share({files:[file]});bkDone();return}catch(e){if(e&&e.name==='AbortError')return;console.warn('share',e)}}
+ download(b.name,b.json,'application/json');bkDone()}
+function bkCard(){const L=(()=>{try{return localStorage.getItem(LBK)}catch(e){return null}})(),days=L?Math.floor((Date.now()-Date.parse(L))/DAY):null;
+ let sz=JSON.stringify(db).length;PHOTOS.forEach(v=>sz+=v.length);const mb=sz/1048576;
+ const st=L==null?`<div class="bkl none">⚠️ Резервной копии ещё не было</div>`:`<div class="bkl ${days>=7?'old':''}">Последняя копия: ${fdt(L)}${days>=1?` (${days} дн. назад)`:''}</div>`;
+ return `<div class="card" id="bkCard"><h2>💾 Резервная копия</h2>${st}
+ <p class="muted">Один файл со ВСЕМИ данными: велосипеды, арендаторы, аренды и платежи, АКБ в аренду, доп. начисления, данные для договоров, настройки и все фото (${PHOTOS.size}). Размер ≈ ${mb<0.1?'0.1':mb.toFixed(1)} МБ.<br>На iPhone в меню выберите «Сохранить в Файлы».</p>
+ <div class="bkb"><button class="btn" onclick="backup()">💾 Сохранить резервную копию</button><button class="btn sec" onclick="document.getElementById('rsIn').click()">📂 Восстановить из файла</button></div>
+ <input type="file" id="rsIn" hidden onchange="restore(this.files[0]);this.value=''"></div>`}
+function restore(f){if(!f)return;f.text().then(async t=>{let d;try{d=JSON.parse(t)}catch(e){throw new Error('это не файл резервной копии')}
+ if(!d||!Array.isArray(d.bikes)||!Array.isArray(d.clients)||!Array.isArray(d.rentals))throw new Error('в файле нет велосипедов, арендаторов и аренд');
+ const ph=d.photoData&&typeof d.photoData==='object'?d.photoData:{},m=d._backup&&typeof d._backup==='object'?d._backup:{};
+ const fm=/(\d{4})-(\d\d)-(\d\d)(?:-(\d\d)(\d\d))?/.exec(f.name||''),when=m.date?fdt(m.date):fm?`${fm[3]}.${fm[2]}.${fm[1]}${fm[4]?' '+fm[4]+':'+fm[5]:''} (по имени файла)`:'неизвестна';
+ if(!confirm(`Восстановить из резервной копии?\n${f.name||''}\n\nДата копии: ${when}${m.ver?'\nВерсия программы: '+m.ver:''}\n\nВ копии:\n${bkText(bkCounts(d,ph))}\n\nСейчас в программе:\n${bkText(bkCounts(db,phObjAll()))}\n\n⚠️ Текущие данные будут ЗАМЕНЕНЫ данными из файла.`))return;
+ delete d.photoData;delete d._backup;
+ /* сначала записываем фото из копии, потом убираем лишние — при сбое старые фото не теряются */
+ for(const [k,v] of Object.entries(ph))await putPhoto(k,v);
+ for(const id of [...PHOTOS.keys()])if(!Object.prototype.hasOwnProperty.call(ph,id))await delPhoto(id);
+ db=d;db.settings=db.settings||{penaltyPerDay:0,defaultWeekly:3500};db.bikes.forEach(b=>{b.tracker=b.tracker||'';b.photos=b.photos||[];for(const k of ['brand','battery1','battery2'])b[k]=b[k]||''});db.clients.forEach(normClient);db.rentals.forEach(r=>{normRental(r);if(!Array.isArray(r.terms))r.terms=[];autoFix(r)});save();
+ if(m.prefs&&typeof m.prefs==='object')for(const k of PREF_KEYS)if(typeof m.prefs[k]==='string'){try{localStorage.setItem(k,m.prefs[k])}catch(e){}if(k==='ebikeRental.cfilter'&&CST[m.prefs[k]])CF=m.prefs[k]}
+ render();const k=bkCounts(db,phObjAll());alert(`Восстановлено ✅\n\n${bkText(k)}`)}).catch(e=>{console.warn(e);alert('Не удалось восстановить: '+(e.message||e))})}
 /* ===== Импорт с объединением (bike-import-v1) ===== */
 const str=x=>x==null?'':String(x).trim();const numv=x=>x===''||x==null||isNaN(+x)?0:+x;
 const normPhone=p=>str(p).replace(/\D/g,'').replace(/^8(\d{10})$/,'7$1');

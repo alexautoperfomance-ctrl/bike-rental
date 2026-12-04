@@ -103,7 +103,7 @@ details.sec>summary h2{display:inline}details.sec>summary::after{content:' ▸';
 .cd.has{background:#eef6f1}.cd.today{border:2px solid #1f6f4a}.cd.sel{background:#1f6f4a;color:#fff}.cd.sel i,.cd.sel small{color:#fff}
 </style>
 <script>
-const KEY='ebikeRental.v2';const APP_VER='v34';
+const KEY='ebikeRental.v2';const APP_VER='v35';
 const TABS=[['dash','Сводка'],['overdue','Просрочки'],['rentals','Аренды'],['bikes','Велосипеды'],['clients','Арендаторы'],['docs','Договоры'],['data','Данные']];
 const ST={free:'свободен',rent:'в аренде',buyout:'выкуп',owned:'выкуплен',repair:'ремонт'};
 const ST_CLS={free:'free',rent:'rent',buyout:'buyout',owned:'owned',repair:'repair'};
@@ -429,21 +429,29 @@ function bcalc(src){const g=id=>document.getElementById(id);if(!g('parts')||!g('
  if(g('pSum'))g('pSum').textContent=`Итого в неделю: ${rub(weekAmt(r,0))}`+(N?` · за ${N} нед по позициям: ${rub(tot)}`:'');
  if(!buy||!g('nHint'))return;g('nHint').textContent=`${N} нед, по позициям ${rub(tot)} (выкуп ${rub(P)}; последний платёж — остаток)`;
  if(tot<P)g('nHint').textContent+=' ⚠ сумма по позициям меньше цены выкупа!'}
-function payTot(){const f=document.getElementById('dform');if(!f)return;const g=e=>e&&e.value!==''?Math.round(+e.value)||0:0,A=document.getElementById('pA'),ra=g(A);let t=ra;f.querySelectorAll('[data-px]').forEach(e=>{t+=g(e)});const T=document.getElementById('pTot');if(T)T.innerHTML='Всего платёж: <b>'+rub(t)+'</b>';const W=document.getElementById('pWarn');if(W)W.style.display=A&&ra>(+W.dataset.debt||0)?'block':'none'}
-function payAll(i){const e=document.getElementById('pX'+i);if(e){e.value=e.dataset.max;payTot()}}
+function payAmt(e){return e&&e.value!==''?Math.round(+e.value)||0:0}
+function payWarn(){const A=document.getElementById('pA'),W=document.getElementById('pWarn'),ra=payAmt(A);if(W)W.style.display=A&&ra>(+W.dataset.debt||0)?'block':'none'}
+/* сумма платежа сама раскладывается: сначала доп. (от старых к новым), остаток — в аренду/выкуп; строки можно поправить вручную */
+function payFill(){const S=document.getElementById('pS'),f=document.getElementById('dform');if(!S||!f)return;let left=payAmt(S);
+ f.querySelectorAll('[data-px]').forEach(e=>{const a=Math.min(+e.dataset.max||0,left);e.value=a||'';left-=a});
+ const A=document.getElementById('pA');if(A)A.value=left||'';payWarn()}
+function payLine(){const f=document.getElementById('dform'),S=document.getElementById('pS');if(!f)return;let t=payAmt(document.getElementById('pA'));f.querySelectorAll('[data-px]').forEach(e=>t+=payAmt(e));if(S)S.value=t||'';payWarn()}
+function payAll(i){const e=document.getElementById('pX'+i);if(e){e.value=e.dataset.max;payLine()}}
 function payAny(cid){const r=active().find(x=>x.clientId===cid);payDlg(r?r.id:null,cid)}
-/* платёж: что оплачивает — аренда (по умолчанию), конкретное доп. начисление или всё сразу (сумма по каждой строке; каждая часть пишется отдельным платежом) */
-function payDlg(id,cid){const r=id?db.rentals.find(x=>x.id===id):null,cl=db.clients.find(x=>x.id===(r?r.clientId:cid));if(!cl||(!r&&!cid))return;normClient(cl);const c=r?calc(r):null,ex=exOpen(cl);if(!r&&!ex.length)return alert('Нет неоплаченных доп. начислений');
- const def=c?(c.debt||(c.nextDue?c.nextDue.amount-c.nextDue.paid:curWeekly(r))):0,nx=c&&c.nextDue?' · след. платёж '+fd(c.nextDue.due)+' '+rub(c.nextDue.amount-c.nextDue.paid):'';
- const head=r?`<h2>Платёж</h2><div class="muted">${ex.length?esc(cl.name)+' · ':''}Долг по аренде: ${rub(c.debt)}${nx}${ex.length?' · доп. начисления: '+rub(exSum(cl)):''}</div>`:`<h2>Оплата доп. начислений</h2><div class="muted">${esc(cl.name)} · осталось ${rub(exSum(cl))}</div>`;
+/* платёж: одно поле «Сумма платежа» раскладывает по строкам (доп. сначала, остаток — аренда/выкуп). Каждая часть пишется отдельным платежом. Старые платежи не перекладываются. */
+function payDlg(id,cid){const r=id?db.rentals.find(x=>x.id===id):null,cl=db.clients.find(x=>x.id===(r?r.clientId:cid));if(!cl||(!r&&!cid))return;normClient(cl);const c=r?calc(r):null,ex=exOpen(cl).slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.id).localeCompare(String(b.id)));if(!r&&!ex.length)return alert('Нет неоплаченных доп. начислений');
+ const kind=r&&r.buyout?'выкуп':'аренда',def=c?(c.debt||(c.nextDue?c.nextDue.amount-c.nextDue.paid:curWeekly(r))):0,sug=def+(ex.length?ex.reduce((s,e)=>s+exLeft(e),0):0),nx=c&&c.nextDue?' · след. платёж '+fd(c.nextDue.due)+' '+rub(c.nextDue.amount-c.nextDue.paid):'';
+ const head=r?`<h2>Платёж</h2><div class="muted">${ex.length?esc(cl.name)+' · ':''}Долг по ${kind==='выкуп'?'выкупу':'аренде'}: ${rub(c.debt)}${nx}${ex.length?' · доп. начисления: '+rub(ex.reduce((s,e)=>s+exLeft(e),0)):''}</div>`:`<h2>Оплата доп. начислений</h2><div class="muted">${esc(cl.name)} · осталось ${rub(ex.reduce((s,e)=>s+exLeft(e),0))}</div>`;
  const body=ex.length?`<label>Дата</label><input id="pD" type="date" required value="${today()}">
- <label>За что платёж: впишите сумму в нужную строку (ненужное — пусто или 0)</label><div class="payrows">${r?`<div class="pr"><span class="pn">Аренда<small>долг ${rub(c.debt)}</small></span><input id="pA" type="number" inputmode="numeric" min="0" step="1" value="${def}" oninput="payTot()"></div>`:''}${ex.map((e,i)=>`<div class="pr"><span class="pn">${esc(e.title)}<small>осталось ${rub(exLeft(e))} из ${rub(e.amount)}</small></span><input id="pX${i}" data-px="${i}" data-max="${exLeft(e)}" type="number" inputmode="numeric" min="0" max="${exLeft(e)}" step="1" placeholder="0" value="${r?'':exLeft(e)}" oninput="payTot()"><button type="button" class="more" onclick="payAll(${i})">всё</button></div>`).join('')}</div><div id="pTot" class="muted"></div>${r?`<div id="pWarn" data-debt="${c.debt}">Аренда больше долга: лишнее зачтётся в будущие недели аренды, а не в доп. начисления.</div>`:''}`
- :`<div class="row"><div><label>Дата</label><input id="pD" type="date" required value="${today()}"></div><div><label>Сумма, ₽</label><input id="pA" type="number" min="1" required value="${def}"></div></div>`;
+ <label>Сумма платежа, ₽</label><input id="pS" type="number" inputmode="numeric" min="1" step="1" required value="${sug}" oninput="payFill()">
+ <div class="muted">Сначала гасятся доп. начисления (от старых к новым), остаток — в ${r&&r.buyout?'выкуп':'аренду'}. Строки можно поправить вручную.</div>
+ <div class="payrows">${ex.map((e,i)=>`<div class="pr"><span class="pn">${esc(e.title)}<small>осталось ${rub(exLeft(e))} из ${rub(e.amount)}</small></span><input id="pX${i}" data-px="${i}" data-max="${exLeft(e)}" type="number" inputmode="numeric" min="0" max="${exLeft(e)}" step="1" placeholder="0" oninput="payLine()"><button type="button" class="more" onclick="payAll(${i})">всё</button></div>`).join('')}${r?`<div class="pr"><span class="pn">${kind==='выкуп'?'Выкуп':'Аренда'}<small>долг ${rub(c.debt)}</small></span><input id="pA" type="number" inputmode="numeric" min="0" step="1" oninput="payLine()"></div>`:''}</div>${r?`<div id="pWarn" data-debt="${c.debt}">${kind==='выкуп'?'Выкуп':'Аренда'} больше долга: лишнее зачтётся в будущие недели, а не в доп. начисления.</div>`:''}`
+ :`<div class="row"><div><label>Дата</label><input id="pD" type="date" required value="${today()}"></div><div><label>Сумма платежа, ₽</label><input id="pA" type="number" min="1" required value="${def}"></div></div>`;
  openDlg(head+body+`<label>Способ</label><select id="pM">${METHODS.map(m=>`<option>${m}</option>`).join('')}</select><label>Комментарий</label><input id="pN">`,
  v=>{const d=v('pD'),m=v('pM'),n=v('pN'),ra=r?(v('pA')===''?0:+v('pA')):0;
   if(r&&ra>0){r.payments.push({id:uid(),date:d,amount:ex.length?Math.round(ra):ra,method:m,note:n});r.payments.sort((a,b)=>a.date.localeCompare(b.date));if(checkBuyout(r))alert('Велосипед полностью выкуплен!')}
   ex.forEach((e,i)=>{const a=v('pX'+i)===''?0:Math.round(+v('pX'+i));if(a>0){e.payments.push({id:uid(),date:d,amount:a,method:m,note:n});e.payments.sort((x,y)=>x.date.localeCompare(y.date))}})},
- ex.length?v=>{let t=r&&v('pA')!==''?+v('pA'):0;if(!(t>=0)||(t&&!Number.isInteger(t)))return 'Суммы в целых рублях, без копеек';for(let i=0;i<ex.length;i++){const x=v('pX'+i)===''?0:+v('pX'+i);if(!(x>=0)||!Number.isInteger(x))return 'Суммы в целых рублях, без копеек';if(x>exLeft(ex[i]))return 'По «'+ex[i].title+'» больше остатка ('+Math.round(exLeft(ex[i]))+' ₽)';t+=x}return t>0?'':'Введите сумму'}:undefined);payTot()}
+ ex.length?v=>{let t=r&&v('pA')!==''?+v('pA'):0;if(!(t>=0)||(t&&!Number.isInteger(t)))return 'Суммы в целых рублях, без копеек';for(let i=0;i<ex.length;i++){const x=v('pX'+i)===''?0:+v('pX'+i);if(!(x>=0)||!Number.isInteger(x))return 'Суммы в целых рублях, без копеек';if(x>exLeft(ex[i]))return 'По «'+ex[i].title+'» больше остатка ('+Math.round(exLeft(ex[i]))+' ₽)';t+=x}return t>0?'':'Введите сумму'}:undefined);if(ex.length)payFill()}
 /* ===== правка и перенос платежей между «Аренда» и доп. начислениями. ref: 'r|rentalId|payId' или 'e|clientId|extraId|payId' ===== */
 function payRef(s){const q=String(s).split('|');if(q[0]==='r'){const r=db.rentals.find(x=>x.id===q[1]);if(!r)return null;const p=r.payments.find(x=>x.id===q[2]);return p?{list:r.payments,p,cid:r.clientId,r,label:'Аренда '+bike(r.bikeId).num}:null}
  const c=db.clients.find(x=>x.id===q[1]);if(!c)return null;normClient(c);const e=c.extras.find(x=>x.id===q[2]);if(!e)return null;const p=e.payments.find(x=>x.id===q[3]);return p?{list:e.payments,p,cid:c.id,e,label:e.title}:null}

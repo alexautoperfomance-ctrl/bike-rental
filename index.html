@@ -103,7 +103,7 @@ details.sec>summary h2{display:inline}details.sec>summary::after{content:' ▸';
 .cd.has{background:#eef6f1}.cd.today{border:2px solid #1f6f4a}.cd.sel{background:#1f6f4a;color:#fff}.cd.sel i,.cd.sel small{color:#fff}
 </style>
 <script>
-const KEY='ebikeRental.v2';const APP_VER='v36';
+const KEY='ebikeRental.v2';const APP_VER='v37';
 const TABS=[['dash','Сводка'],['overdue','Просрочки'],['rentals','Аренды'],['bikes','Велосипеды'],['clients','Арендаторы'],['docs','Договоры'],['data','Данные']];
 const ST={free:'свободен',rent:'в аренде',buyout:'выкуп',owned:'выкуплен',repair:'ремонт'};
 const ST_CLS={free:'free',rent:'rent',buyout:'buyout',owned:'owned',repair:'repair'};
@@ -184,7 +184,7 @@ function openClient(id){CF='all';BF.q='';tab='clients';cur=null;render();const d
 /* однократно: удалить демо-данные (флаг demo), записи пользователя не трогаем */
 if(!db.settings.demoPurged){const ib=new Set(db.bikes.filter(b=>b.demo).map(b=>b.id)),ic=new Set(db.clients.filter(c=>c.demo).map(c=>c.id));
  db.rentals=db.rentals.filter(r=>!ib.has(r.bikeId)&&!ic.has(r.clientId));db.bikes=db.bikes.filter(b=>!ib.has(b.id));db.clients=db.clients.filter(c=>!ic.has(c.id));db.settings.demoPurged=true;save()}
-db.bikes.forEach(b=>{if(b.tracker===undefined)b.tracker='';if(!b.photos)b.photos=[];for(const k of ['brand','battery1','battery2'])if(b[k]===undefined)b[k]=''});db.clients.forEach(normClient);db.rentals.forEach(r=>{normRental(r);if(!Array.isArray(r.terms))r.terms=[];autoFix(r)});save();
+db.bikes.forEach(b=>{if(b.tracker===undefined)b.tracker='';if(!b.photos)b.photos=[];for(const k of ['brand','battery1','battery2'])if(b[k]===undefined)b[k]=''});db.clients.forEach(normClient);db.rentals.forEach(r=>{normRental(r);if(!Array.isArray(r.terms))r.terms=[];autoFix(r);syncBuyoutPrice(r)});save();
 
 /* ===== Позиции аренды (parts) =====
  Аренда состоит из позиций {name, weekly, weeks}. Неделя k (0,1,2…): позиция действует, пока k < weeks (или всегда, если weeks пусто).
@@ -194,6 +194,17 @@ function maxWeeks(r){return Math.max(0,...r.parts.map(p=>+p.weeks||0))}
 function syncLegacy(r){r.weekly=weekAmt(r,0);r.weeks=maxWeeks(r);return r}
 function normRental(r){if(!Array.isArray(r.parts)||!r.parts.length)r.parts=[{name:'Велосипед',weekly:+r.weekly||0,weeks:r.buyout&&+r.weeks>0?+r.weeks:null}];
  r.parts=r.parts.map(p=>({name:String(p.name??'').trim()||'Позиция',weekly:+p.weekly||0,weeks:+p.weeks>0?Math.floor(+p.weeks):null}));return syncLegacy(r)}
+/* сумма выкупа по позициям: велосипед + АКБ и остальные позиции с числом недель */
+function partsTotal(r){const N=maxWeeks(r);let t=0;for(let k=0;k<N;k++)t+=weekAmt(r,k);return Math.round(t)}
+function timedPartSums(r){return (r.parts||[]).map(p=>p.weeks>0?Math.round((+p.weekly||0)*(+p.weeks)):0).filter(x=>x>0)}
+/* цена совпала с частью позиций (часто только велосипед) — АКБ в цель выкупа не вошла */
+function isPartialPartsPrice(price,r){const T=timedPartSums(r);if(T.length<2)return false;const tot=T.reduce((a,b)=>a+b,0),st=Math.round(+price||0);if(!(st>0)||st>=tot)return false;
+ const n=T.length;for(let m=1;m<(1<<n)-1;m++){let s=0;for(let i=0;i<n;i++)if(m&(1<<i))s+=T[i];if(s===st)return true}return false}
+function buyoutTarget(r){if(!r||!r.buyout)return 0;const tot=partsTotal(r),st=Math.round(+r.buyoutPrice||0);if(isPartialPartsPrice(st,r))return tot;return st||tot}
+function syncBuyoutPrice(r){if(!r)return r;if(!Array.isArray(r.parts)||!r.parts.length)normRental(r);
+ if(r.buyout){const t=buyoutTarget(r);if(t>0)r.buyoutPrice=t}
+ (r.terms||[]).forEach(p=>{if(!p.buyout)return;const v=normRental({parts:p.parts,buyout:true,buyoutPrice:p.buyoutPrice});const t=buyoutTarget(v);if(t>0)p.buyoutPrice=t});
+ return r}
 /* История условий: r.terms = [{from,to,buyout,buyoutPrice,parts}] — прошлые периоды (до смены типа); текущие условия — в самой аренде, действуют с cs(r)=r.termFrom||r.start */
 const cs=r=>r.termFrom||r.start;
 /* смена даты начала аренды: вся шкала (история условий и текущие условия) сдвигается на ту же разницу дней;
@@ -219,8 +230,8 @@ function partsTable(r,c){const P=partProg(r,c),nc=r.end?null:nextChange(r);
  return `<div class="card tw" id="rvParts"><h2>Позиции</h2><table><tr><th>Позиция</th><th>₽/нед</th><th>Сумма</th><th>Прогресс</th></tr>${P.map(p=>`<tr class="${p.weeks>0&&p.paidW>=p.weeks?'paid':''}"><td>${esc(p.name)}</td><td>${rub(p.weekly)}</td><td>${p.total!=null?rub(p.total)+` <span class="muted">(${p.weeks} нед)</span>`:'<span class="muted">без срока</span>'}</td><td>оплачено ${p.weeks>0?`${Math.min(p.paidW,p.weeks)} из ${p.weeks}`:p.paidW} нед</td></tr>`).join('')}
  <tr><td><b>Итого в неделю</b></td><td><b id="rvWeekly">${rub(r.end?weekAmt(r,curK(r)):curWeekly(r))}</b></td><td>${P.every(p=>p.total!=null)?rub(P.reduce((a,p)=>a+p.total,0)):''}</td><td class="muted">${nc?`с ${fd(nc.due)} — ${rub(nc.amount)}/нед`:''}</td></tr></table></div>`}
 function termsCard(r,c){if(!(r.terms||[]).length)return '';const T=x=>x.buyout?'выкуп':'аренда',W=p=>rub(weekAmt(normRental({parts:p.parts}),0));
- const rows=r.terms.map((p,i)=>{const S=c.sch.filter(x=>x.old&&x.per===i);return `<tr><td>${fd(p.from)} – ${fd(dstr(dnum(p.to)-1))}</td><td>${T(p)}${p.buyout?' '+rub(p.buyoutPrice):''}</td><td>${W(p)}/нед</td><td>начислено ${rub(S.reduce((a,x)=>a+x.amount,0))} · оплачено ${rub(S.reduce((a,x)=>a+x.paid,0))}</td></tr>`});
- const S=c.sch.filter(x=>!x.old&&!x.future);rows.push(`<tr><td>с ${fd(cs(r))}</td><td><b>${T(r)}</b>${r.buyout?' '+rub(r.buyoutPrice):''}</td><td>${rub(curWeekly(r))}/нед</td><td>начислено ${rub(S.filter(x=>dnum(x.due)<=dnum(today())).reduce((a,x)=>a+x.amount,0))} · оплачено ${rub(S.reduce((a,x)=>a+x.paid,0))}</td></tr>`);
+ const rows=r.terms.map((p,i)=>{const S=c.sch.filter(x=>x.old&&x.per===i);return `<tr><td>${fd(p.from)} – ${fd(dstr(dnum(p.to)-1))}</td><td>${T(p)}${p.buyout?' '+rub(buyoutTarget({...p,parts:p.parts})):''}</td><td>${W(p)}/нед</td><td>начислено ${rub(S.reduce((a,x)=>a+x.amount,0))} · оплачено ${rub(S.reduce((a,x)=>a+x.paid,0))}</td></tr>`});
+ const S=c.sch.filter(x=>!x.old&&!x.future);rows.push(`<tr><td>с ${fd(cs(r))}</td><td><b>${T(r)}</b>${r.buyout?' '+rub(buyoutTarget(r)):''}</td><td>${rub(curWeekly(r))}/нед</td><td>начислено ${rub(S.filter(x=>dnum(x.due)<=dnum(today())).reduce((a,x)=>a+x.amount,0))} · оплачено ${rub(S.reduce((a,x)=>a+x.paid,0))}</td></tr>`);
  return `<div class="card tw" id="rvTerms"><h2>История условий</h2><table><tr><th>Период</th><th>Тип</th><th>₽/нед</th><th>Итог</th></tr>${rows.join('')}</table></div>`}
 /* АКБ: b.bat1/b.bat2 — есть/нет (старые данные: есть, если заполнен текст), b.battery1/2 — тип */
 const hasBat=(b,i)=>b?(b['bat'+i]??!!b['battery'+i]):false;
@@ -240,7 +251,7 @@ const readParts=()=>[...document.querySelectorAll('#parts .part')].map(e=>({name
  Платёж за неделю вносится авансом: даты начислений = старт + 7·k (k=0,1,2…).
  Обычная аренда: начислено всё, срок чего наступил (≤ сегодня; для закрытой — до даты окончания).
  Сумма недели k = weekAmt(r,k) (сумма действующих позиций).
- Выкуп: N = макс. срок позиций, платёж недели = weekAmt; итоговая цена = buyoutPrice (последний платёж — остаток).
+ Выкуп: N = макс. срок позиций, платёж недели = weekAmt; итоговая цена = buyoutTarget (велосипед + АКБ и др. позиции; последний платёж — остаток).
  Оплаты разносятся по начислениям по порядку (FIFO).
  Долг = начислено к сегодня − оплачено. Просрочка (дн.) = сегодня − дата старейшего неоплаченного начисления.
  Пеня = просрочка (дн.) × ставка пени/день (настройка) — начисляется информационно, в долг аренды добавляется отдельной строкой. */
@@ -248,7 +259,7 @@ function schedule(r,asOf){const old=[];(r.terms||[]).forEach((p,i)=>{const v=nor
   schedule1(v,p.to).forEach(x=>{if(!x.future&&dnum(x.due)<dnum(p.to))old.push({...x,old:true,per:i})})});
  const cur=schedule1(r.terms&&r.terms.length?{...r,start:cs(r)}:r,asOf);return old.concat(cur)}
 function schedule1(r,asOf){const t=dnum(asOf||today()),s=dnum(r.start);const out=[];
- if(r.buyout){const N=maxWeeks(r)||r.weeks;let left=r.buyoutPrice;for(let k=0;k<N&&left>0.001;k++){const a=k===N-1?left:Math.min(weekAmt(r,k),left);if(a>0)out.push({k,due:dstr(s+7*k),amount:a});left-=a}}
+ if(r.buyout){const N=maxWeeks(r)||r.weeks;let left=buyoutTarget(r);for(let k=0;k<N&&left>0.001;k++){const a=k===N-1?left:Math.min(weekAmt(r,k),left);if(a>0)out.push({k,due:dstr(s+7*k),amount:a});left-=a}}
  else{const lim=r.end?Math.min(t,dnum(r.end)-1):t;let k=0;for(;s+7*k<=lim;k++){const a=weekAmt(r,k);if(a>0)out.push({k,due:dstr(s+7*k),amount:a})}
   if(k===0){out.push({k:0,due:r.start,amount:weekAmt(r,0)});k=1}
   if(!r.end){/* показать следующий платёж */const a=weekAmt(r,k);if(a>0)out.push({k,due:dstr(s+7*k),amount:a,future:true})}}
@@ -263,7 +274,7 @@ function calc(r,asOf){const T=asOf||today(),t=dnum(T);const sch=schedule(r,T);le
  const paid=paidSum(r),debt=Math.max(0,accrued-paid);if(!debt)odDays=0;
  const penalty=debt>0?odDays*(+db.settings.penaltyPerDay||0):0;
  const res={sch,paid,accrued,debt,odDays,penalty,totalDebt:debt+penalty,nextDue};
- if(r.buyout){const cp=sch.filter(x=>!x.old).reduce((a,x)=>a+x.paid,0)+Math.max(0,pool);res.towards=Math.min(cp,r.buyoutPrice);res.remaining=Math.max(0,r.buyoutPrice-cp);res.weeksLeft=sch.filter(x=>!x.old&&x.status!=='оплачено').length;res.pct=Math.round(res.towards/r.buyoutPrice*100)}
+ if(r.buyout){const bp=buyoutTarget(r),cp=sch.filter(x=>!x.old).reduce((a,x)=>a+x.paid,0)+Math.max(0,pool);res.towards=Math.min(cp,bp);res.remaining=Math.max(0,bp-cp);res.weeksLeft=sch.filter(x=>!x.old&&x.status!=='оплачено').length;res.pct=bp?Math.round(res.towards/bp*100):0}
  return res}
 function checkBuyout(r){if(r.buyout&&!r.end&&calc(r).remaining<=0.001){r.end=today();r.closed='выкуплен';const b=db.bikes.find(x=>x.id===r.bikeId);if(b)b.status='owned';return true}}
 const active=()=>db.rentals.filter(r=>!r.end);
@@ -356,14 +367,14 @@ V.rentals=()=>{if(cur)return rentalView(db.rentals.find(r=>r.id===cur));
  <div class="grid" style="margin-top:10px">${L.map(r=>{const c=calc(r),i=SQ.get(r.id)-1;return `<details class="card rcard ${c.debt>0&&!r.end?'overdue':''}" data-id="${r.id}"><summary class="sum"><span class="seq">${i+1}</span><b>${esc(client(r.clientId).name)}</b> <span>${esc(bike(r.bikeId).num)}</span> ${r.buyout?'<span class="badge buyout">выкуп</span>':''} ${r.end?`<span class="badge owned">${esc(r.closed||'завершена')}</span>`:''}
  <span class="muted">${rub(curWeekly(r))}/нед</span>${(c.debt>0||rbt(r)>0)&&!r.end?`<span class="debt">долг ${rub(c.debt+rbt(r))}</span>`:''}<span class="chev">▸</span></summary><div class="det">
  <div class="muted">с ${fd(r.start)} · ${rub(curWeekly(r))}/нед${partsBrief(r)} · оплачено ${rub(c.paid)}</div>${batBrief(bike(r.bikeId))}
- ${r.buyout?`<div>Выкуп: ${rub(c.towards)} из ${rub(r.buyoutPrice)} (${c.pct}%), осталось ${rub(c.remaining)}, недель ${c.weeksLeft}</div>`:''}
+ ${r.buyout?`<div>Выкуп: ${rub(c.towards)} из ${rub(buyoutTarget(r))} (${c.pct}%), осталось ${rub(c.remaining)}, недель ${c.weeksLeft}</div>`:''}
  ${(c.debt>0||rbt(r)>0)&&!r.end?`<div class="debt">Долг ${rub(c.debt+rbt(r))}${rbt(r)?' ('+(r.buyout?'выкуп':'аренда')+' '+rub(c.debt)+' + 🔋 '+rub(rbt(r))+')':''}${c.debt>0?' · '+c.odDays+' дн.':''}${c.penalty&&c.debt>0?' · пеня '+rub(c.penalty):''}</div>`:''}
  <button class="btn sm" onclick="go('rentals','${r.id}')">Открыть</button>${r.end?'':`<button class="btn sm sec" onclick="payDlg('${r.id}')">+ Платёж</button>`}</div></details>`}).join('')||'<div class="card muted">Нет аренд</div>'}</div>`};
 function rentalView(r){if(!r)return go('rentals');const c=calc(r),b=bike(r.bikeId),cl=client(r.clientId);
  return `<button class="btn sec" onclick="go('rentals')">← Назад</button><div class="card ${c.debt>0&&!r.end?'overdue':''}"><h2>${esc(cl.name)} — ${esc(bname(b))}</h2>
  <div class="muted"><a href="tel:${esc(cl.phone)}">${esc(cl.phone)}</a></div><div class="muted">${clamp(cl.passport)}</div><div>Старт: ${fd(r.start)} · итого ${rub(curWeekly(r))}/нед · залог ${rub(r.deposit)} ${batBrief(b)} ${r.end?'· закрыта '+fd(r.end)+' ('+esc(r.closed||'')+')':''}</div>
  <div class="stats" style="margin-top:8px"><div><div class="muted">Оплачено</div><div class="big" id="rvPaid">${rub(c.paid)}</div></div><div><div class="muted">Долг</div><div class="big ${c.debt||exSum(cl)||btSum(cl)?'debt':''}" id="rvDebt">${exSum(cl)||btSum(cl)?debtBox(c.debt,c.debt>0?c.penalty:0,exOpen(cl),'rv',null,btOpen(cl),rentLbl(cl.id)):rub(c.debt)}</div>${c.debt?`<div class="debt">${c.odDays} дн., пеня ${rub(c.penalty)}</div>`:''}</div>
- ${r.buyout?`<div><div class="muted">Выкуп ${rub(r.buyoutPrice)}</div><div class="big" id="rvRemain">осталось ${rub(c.remaining)}</div><div class="muted">${c.pct}% · недель осталось: ${c.weeksLeft}</div></div>`:''}</div>
+ ${r.buyout?`<div><div class="muted">Выкуп ${rub(buyoutTarget(r))}</div><div class="big" id="rvRemain">осталось ${rub(c.remaining)}</div><div class="muted">${c.pct}% · недель осталось: ${c.weeksLeft}</div></div>`:''}</div>
  ${exSum(cl)||btSum(cl)?`<div class="muted" style="margin-top:4px"><button class="more" onclick="openClient('${cl.id}')">карточка арендатора</button></div>`:''}
  ${r.end?'':`<button class="btn" onclick="payDlg('${r.id}')">+ Платёж</button><button class="btn sec" onclick="markWeeksDlg('${r.id}')">Отметить оплаченные недели</button><button class="btn sec" onclick="editRentalDlg('${r.id}')">✎ Изменить</button><button class="btn sec" onclick="closeDlg('${r.id}')">Завершить аренду</button>`}</div>
  ${partsTable(r,c)}${termsCard(r,c)}
@@ -398,7 +409,7 @@ const rentFields=()=>`<div class="row"><div><label for="nS">Дата начал�
  <div class="muted">Оплаченные недели запишутся платежами на даты начислений (способ «перенос», «ввод истории»).</div>
  <div class="row"><div><label>Залог, ₽</label><input id="nD" type="number" value="0"></div><div><label>Доп. платёж сегодня, ₽</label><input id="nFirst" type="number" value="0"></div></div>`;
 /* ===== Ввод истории: расчёт по дате старта (платёж авансом: старт, далее каждые 7 дней) ===== */
-const tmpRental=v=>{const buy=document.getElementById('nBuy').checked;return normRental({start:v('nS')||today(),parts:readParts().filter(p=>p.weekly>0),buyout:buy,buyoutPrice:buy?+v('nP'):0,payments:[],end:null})};
+const tmpRental=v=>{const buy=document.getElementById('nBuy').checked;return syncBuyoutPrice(normRental({start:v('nS')||today(),parts:readParts().filter(p=>p.weekly>0),buyout:buy,buyoutPrice:buy?+v('nP'):0,payments:[],end:null}))};
 function dueInfo(r){const t=dnum(today()),s=dnum(r.start);let n=s>t?0:Math.floor((t-s)/7)+1;if(r.buyout)n=Math.min(n,r.weeks);
  const sch=schedule(r,dstr(Math.max(t,s)+7*(n+1)));const amt=sch.slice(0,n).reduce((a,x)=>a+x.amount,0);return {elapsed:s>t?0:Math.floor((t-s)/7),n,amt,sch}}
 function rinfo(){partIds();const g=id=>document.getElementById(id);if(!g('nInfo')||!g('nS'))return;const r=tmpRental(val),d=dueInfo(r);
@@ -416,7 +427,7 @@ function bikeErr(v){const m=bkm();if(m==='pick'&&!db.bikes.some(b=>b.id===v('nB'
 function rentErr(v){const ps=readParts();if(!ps.length||ps.some(p=>!(p.weekly>0)))return 'Укажите сумму в неделю для каждой позиции';if(!v('nS'))return 'Укажите дату начала';if(document.getElementById('nBuy').checked&&(!(+v('nP')>0)||!ps.some(p=>p.weeks>0)))return 'Укажите цену выкупа и число недель';return ''}
 function takeBike(v){const m=bkm();if(m==='pick')return db.bikes.find(x=>x.id===v('nB'));if(m!=='new')return null;
  const b={id:uid(),num:v('nbN'),brand:v('nbBr').trim(),battery1:v('nbA1').trim(),battery2:v('nbA2').trim(),bat1:document.getElementById('nbAC1').checked,bat2:document.getElementById('nbAC2').checked,model:v('nbM'),vin:v('nbV').trim().toUpperCase(),tracker:v('nbTr').trim(),photos:PHB?PHB.list:[],color:v('nbC'),year:+v('nbY'),power:+v('nbP'),mileage:+v('nbK'),status:'free'};db.bikes.push(b);return b}
-function makeRental(b,cid,v){const buy=document.getElementById('nBuy').checked;const r={id:uid(),bikeId:b.id,clientId:cid,start:v('nS'),parts:readParts(),deposit:+v('nD')||0,buyout:buy,buyoutPrice:buy?+v('nP'):0,payments:[],end:null,mileageStart:b.mileage};normRental(r);
+function makeRental(b,cid,v){const buy=document.getElementById('nBuy').checked;const r={id:uid(),bikeId:b.id,clientId:cid,start:v('nS'),parts:readParts(),deposit:+v('nD')||0,buyout:buy,buyoutPrice:buy?+v('nP'):0,payments:[],end:null,mileageStart:b.mileage};normRental(r);syncBuyoutPrice(r);
  r.payments.push(...histPayments(r,Math.max(0,Math.floor(+v('nPaidW')||0)),+v('nPaidSum')||0));
  if(+v('nFirst')>0)r.payments.push({id:uid(),date:today(),amount:+v('nFirst'),method:'Наличные',note:'первый платёж'});
  db.rentals.push(r);b.status=buy?'buyout':'rent';checkBuyout(r);return r}
@@ -434,11 +445,12 @@ function setType(buy){const g=id=>document.getElementById(id);g('nBuy').checked=
  g('nBuyBox').style.display=buy?'block':'none';const tc=g('tChBox');if(tc&&!tc.dataset.fix)tc.style.display=(buy?1:0)!=+tc.dataset.orig?'block':'none';document.querySelectorAll('#parts .pwk').forEach(e=>{if(!buy)e.value='';e.closest('div').style.display=''});
  if(buy){const w=g('nWk');if(w&&!w.value)w.focus()}bcalc();rinfo()}
 /* цена выкупа: если пусто (или заполнена автоматически) = сумма начислений по позициям */
-function autoPrice(){const g=id=>document.getElementById(id),P=g('nP');if(!P||!g('nBuy').checked)return;if(P.value===''||P.dataset.auto){const r=normRental({start:today(),parts:readParts()}),N=maxWeeks(r);let t=0;for(let k=0;k<N;k++)t+=weekAmt(r,k);P.value=t||'';P.dataset.auto=t?'1':''}}
+function autoPrice(){const g=id=>document.getElementById(id),P=g('nP');if(!P||!g('nBuy').checked)return;const r=normRental({start:today(),parts:readParts()}),t=partsTotal(r),cur=Math.round(+P.value||0);
+ if(P.value===''||P.dataset.auto||cur===t||isPartialPartsPrice(cur,r)){P.value=t||'';P.dataset.auto=t?'1':''}}
 function bcalc(src){const g=id=>document.getElementById(id);if(!g('parts')||!g('nBuy'))return;autoPrice();
  const buy=g('nBuy').checked,P=+(g('nP')||{}).value||0,W=+g('nWk').value;
  if(buy&&src==='w'&&W>0&&P>0&&!g('nP').dataset.auto&&readParts().length===1&&!g('h2edit'))g('nW').value=Math.ceil(P/W);
- const r=normRental({start:today(),parts:readParts()}),N=maxWeeks(r);let tot=0;for(let k=0;k<N;k++)tot+=weekAmt(r,k);
+ const r=normRental({start:today(),parts:readParts()}),N=maxWeeks(r),tot=partsTotal(r);
  if(g('pSum'))g('pSum').textContent=`Итого в неделю: ${rub(weekAmt(r,0))}`+(N?` · за ${N} нед по позициям: ${rub(tot)}`:'');
  if(!buy||!g('nHint'))return;g('nHint').textContent=`${N} нед, по позициям ${rub(tot)} (выкуп ${rub(P)}; последний платёж — остаток)`;
  if(tot<P)g('nHint').textContent+=' ⚠ сумма по позициям меньше цены выкупа!'}
@@ -514,18 +526,18 @@ function editRentalDlg(id){const r=db.rentals.find(x=>x.id===id),H=(r.terms||[])
  openDlg(`<h2 id="h2edit">Изменить аренду</h2><div class="row">${H?`<div><label for="nS0">Дата начала аренды</label><input id="nS0" type="date" value="${r.start}" data-prev="${r.start}" onchange="shiftTF(this)"></div>`:''}<div><label for="nS">${H?'Текущие условия с':'Дата начала аренды'}</label><input id="nS" type="date" value="${cs(r)}" oninput="rinfo()" onchange="rinfo()"></div></div><div class="muted">При смене даты начала график, календарь, просрочки и недели выкупа пересчитаются; внесённые платежи сохраняются.</div>
  ${typeSeg(r.buyout)}<button type="button" class="btn sm sec" id="fixBtn" onclick="const t=document.getElementById('tChBox');t.dataset.fix=1;t.style.display='block';this.style.display='none'">↺ Условия до даты (исправить прошлое)</button>
  <div id="tChBox" data-orig="${r.buyout?1:0}" style="display:none" class="card"><label>Новые условия действуют с</label><input id="nTc" type="date" value="${today()}">
- <div class="row"><div><label>Тип до смены</label><select id="nOT"><option value="0" ${r.buyout?'':'selected'}>аренда</option><option value="1" ${r.buyout?'selected':''}>выкуп</option></select></div><div><label>Ставка до смены, ₽/нед</label><input id="nOR" type="number" min="1" value="${oldRateGuess(r)}"></div><div><label>Цена выкупа до смены</label><input id="nOP" type="number" value="${r.buyout?r.buyoutPrice||'':''}" placeholder="для выкупа"></div></div>
+ <div class="row"><div><label>Тип до смены</label><select id="nOT"><option value="0" ${r.buyout?'':'selected'}>аренда</option><option value="1" ${r.buyout?'selected':''}>выкуп</option></select></div><div><label>Ставка до смены, ₽/нед</label><input id="nOR" type="number" min="1" value="${oldRateGuess(r)}"></div><div><label>Цена выкупа до смены</label><input id="nOP" type="number" value="${r.buyout?buyoutTarget(r)||'':''}" placeholder="для выкупа"></div></div>
  <div class="muted">Недели и платежи до этой даты считаются по этим условиям (ставка подставлена по фактическим платежам); с даты — по форме ниже.</div></div>
  ${partsEditor(r.parts)}
- <div id="nBuyBox" style="display:${r.buyout?'block':'none'}"><div class="row"><div><label>Цена выкупа, ₽</label><input id="nP" type="number" value="${r.buyout&&r.buyoutPrice||''}" placeholder="= сумма по позициям" oninput="this.dataset.auto='';bcalc();rinfo()"></div></div><div class="muted" id="nHint"></div><div class="muted">Для выкупа укажите число недель в позиции.</div></div>
+ <div id="nBuyBox" style="display:${r.buyout?'block':'none'}"><div class="row"><div><label>Цена выкупа, ₽</label><input id="nP" type="number" value="${r.buyout&&buyoutTarget(r)||''}" placeholder="= сумма по позициям" oninput="this.dataset.auto='';bcalc();rinfo()"></div></div><div class="muted" id="nHint"></div><div class="muted">Для выкупа укажите число недель в позиции.</div></div>
  <label>Залог, ₽</label><input id="nD" type="number" value="${r.deposit}"><div class="card" style="background:#eef6f1;margin:8px 0" id="nInfo"></div><div class="muted">Долг и график пересчитаются; платежи сохраняются.</div>${batField(bike(r.bikeId),'e')}`,
  v=>{const buy=document.getElementById('nBuy').checked,D=v('nTc');if(H){setRentStart(r,v('nS0'));if(v('nS')!==r.termFrom){r.termFrom=v('nS');const lt=r.terms[r.terms.length-1];if(lt)lt.to=v('nS')}}else setRentStart(r,v('nS'));
   const tc=document.getElementById('tChBox'),nw=weekAmt(normRental({parts:readParts()}),0),chg=buy!==!!r.buyout||nw!==weekAmt(r,0);
-  if(tc.style.display==='none'&&chg){const W=dstr(dnum(cs(r))+7*curK(r));if(dnum(W)>dnum(cs(r))){(r.terms=r.terms||[]).push({from:cs(r),to:W,buyout:!!r.buyout,buyoutPrice:r.buyoutPrice||0,parts:JSON.parse(JSON.stringify(r.parts))});r.termFrom=W}}
-  else if(tc.style.display!=='none'&&D&&dnum(D)>dnum(cs(r))){const ob=v('nOT')==='1',or=+v('nOR')||weekAmt(r,0),op=ob?(+v('nOP')||r.buyoutPrice||0):0;
+  if(tc.style.display==='none'&&chg){const W=dstr(dnum(cs(r))+7*curK(r));if(dnum(W)>dnum(cs(r))){(r.terms=r.terms||[]).push({from:cs(r),to:W,buyout:!!r.buyout,buyoutPrice:r.buyout?buyoutTarget(r):0,parts:JSON.parse(JSON.stringify(r.parts))});r.termFrom=W}}
+  else if(tc.style.display!=='none'&&D&&dnum(D)>dnum(cs(r))){const ob=v('nOT')==='1',or=+v('nOR')||weekAmt(r,0),op=ob?(+v('nOP')||buyoutTarget(r)||0):0;
    const same=or===weekAmt(r,0),parts=same?JSON.parse(JSON.stringify(r.parts)):[{name:'Велосипед',weekly:or,weeks:ob?Math.max(1,Math.ceil(op/or)):null}];if(!ob)parts.forEach(p=>p.weeks=null);
    (r.terms=r.terms||[]).push({from:cs(r),to:D,buyout:ob,buyoutPrice:op,parts});r.termFrom=D}
-  Object.assign(r,{parts:readParts(),deposit:+v('nD')||0,buyout:buy,buyoutPrice:buy?+v('nP'):0});normRental(r);const b=db.bikes.find(x=>x.id===r.bikeId);if(b&&!r.end)b.status=buy?'buyout':'rent';if(b)batRead(b,'e');if(buy)checkBuyout(r)},v=>rentErr(v)||(H?startErr(r,v('nS0'))||editTFErr(r,v('nS0'),v('nS')):startErr(r,v('nS'))));rinfo();bcalc()}
+  Object.assign(r,{parts:readParts(),deposit:+v('nD')||0,buyout:buy,buyoutPrice:buy?+v('nP'):0});normRental(r);syncBuyoutPrice(r);const b=db.bikes.find(x=>x.id===r.bikeId);if(b&&!r.end)b.status=buy?'buyout':'rent';if(b)batRead(b,'e');if(buy)checkBuyout(r)},v=>rentErr(v)||(H?startErr(r,v('nS0'))||editTFErr(r,v('nS0'),v('nS')):startErr(r,v('nS'))));rinfo();bcalc()}
 /* история условий: при смене даты начала «текущие условия с» сдвигаются на ту же разницу (можно поправить вручную) */
 function shiftTF(e){const t=document.getElementById('nS');if(e.value&&e.dataset.prev&&t&&t.value){t.value=dstr(dnum(t.value)+dnum(e.value)-dnum(e.dataset.prev))}if(e.value)e.dataset.prev=e.value;rinfo()}
 function editTFErr(r,S,TF){if(!TF)return 'Укажите дату «Текущие условия с»';const d=dnum(S)-dnum(r.start),lt=r.terms[r.terms.length-1];if(lt&&dnum(TF)<=dnum(lt.from)+d)return 'Дата «Текущие условия с» должна быть позже начала прошлого периода ('+fd(dstr(dnum(lt.from)+d))+')';return ''}
@@ -696,7 +708,7 @@ function restore(f){if(!f)return;f.text().then(async t=>{let d;try{d=JSON.parse(
  /* сначала записываем фото из копии, потом убираем лишние — при сбое старые фото не теряются */
  for(const [k,v] of Object.entries(ph))await putPhoto(k,v);
  for(const id of [...PHOTOS.keys()])if(!Object.prototype.hasOwnProperty.call(ph,id))await delPhoto(id);
- db=d;db.settings=db.settings||{penaltyPerDay:0,defaultWeekly:3500};db.bikes.forEach(b=>{b.tracker=b.tracker||'';b.photos=b.photos||[];for(const k of ['brand','battery1','battery2'])b[k]=b[k]||''});db.clients.forEach(normClient);db.rentals.forEach(r=>{normRental(r);if(!Array.isArray(r.terms))r.terms=[];autoFix(r)});save();
+ db=d;db.settings=db.settings||{penaltyPerDay:0,defaultWeekly:3500};db.bikes.forEach(b=>{b.tracker=b.tracker||'';b.photos=b.photos||[];for(const k of ['brand','battery1','battery2'])b[k]=b[k]||''});db.clients.forEach(normClient);db.rentals.forEach(r=>{normRental(r);if(!Array.isArray(r.terms))r.terms=[];autoFix(r);syncBuyoutPrice(r)});save();
  if(m.prefs&&typeof m.prefs==='object')for(const k of PREF_KEYS)if(typeof m.prefs[k]==='string'){try{localStorage.setItem(k,m.prefs[k])}catch(e){}if(k==='ebikeRental.cfilter'&&CST[m.prefs[k]])CF=m.prefs[k]}
  render();const k=bkCounts(db,phObjAll());alert(`Восстановлено ✅\n\n${bkText(k)}`)}).catch(e=>{console.warn(e);alert('Не удалось восстановить: '+(e.message||e))})}
 /* ===== Импорт с объединением (bike-import-v1) ===== */
@@ -721,7 +733,7 @@ function mergeData(d){const st={nb:0,nc:0,nr:0,skip:0,notes:[]};
   if(buy&&!r.weeks)r.weeks=Math.ceil(r.buyoutPrice/r.weekly);
   if(Array.isArray(x.parts)&&x.parts.length){/* позиции заменяют weeklyRate/buyoutWeeks */r.parts=x.parts.map(p=>({name:str(p.name)||'Позиция',weekly:numv(p.weekly),weeks:numv(p.weeks)||null})).filter(p=>p.weekly>0);
    if(buy&&!r.parts.some(p=>p.weeks)){const sw=r.parts.reduce((a,p)=>a+p.weekly,0)||1;r.parts.forEach(p=>p.weeks=Math.ceil(r.buyoutPrice/sw))}}
-  normRental(r);
+  normRental(r);syncBuyoutPrice(r);
   r.payments=x._payments?x._payments.map(p=>({...p,id:uid()})):histPayments(r,Math.max(0,Math.floor(numv(x.paidWeeks))),numv(x.paidAmount));
   db.rentals.push(r);b.status=buy?'buyout':'rent';checkBuyout(r);st.nr++});
  return st}
@@ -741,8 +753,8 @@ function passStr(f){const a=[f.cps?(/сер|№/i.test(f.cps)?f.cps:`серия 
 function ctNew(rid){const r=db.rentals.find(x=>x.id===rid)||{},b=db.bikes.find(x=>x.id===r.bikeId)||{},c=db.clients.find(x=>x.id===r.clientId)||{};
  CT.f={rid:rid||'',num:'',date:today(),city:'Новосибирск',cname:c.name||'',cbirth:'',cpass:'',cps:c.passport||'',cpi:'',cpd:'',cpk:'',caddr:'',cphone:c.phone||'',
   brand:b.brand||'',model:b.model||'',vin:b.vin||'',year:b.year||'',color:b.color||'',mileage:b.mileage||'',power:b.power||'',bnum:b.num||'',bat1:hasBat(b,1)?(b.battery1||'есть'):'',bat2:hasBat(b,2)?(b.battery2||'есть'):'',
-  start:r.start||today(),term:'12 месяцев',weekly:r.weekly||(r.parts&&r.parts[0]&&r.parts[0].weekly)||db.settings.defaultWeekly||'',deposit:r.deposit||'',bwk:r.buyout?(r.weeks||''):'',bprice:r.buyout&&r.weeks?Math.round((r.buyoutPrice||0)/r.weeks):'',
-  price:r.buyoutPrice||'',pm1:false,pm2:false,pm3:false,first:'',inst:r.weekly||'',instN:r.weeks||'',bikeVal:150000,batVal:50000,act:{},kit:{},knote:{},keys:'',keysets:'',other:'',tact:{},dmgtxt:'',until:'',ccit:'Российская Федерация',cliv:'',cbplace:''};CT.show=false}
+  start:r.start||today(),term:'12 месяцев',weekly:r.weekly||(r.parts&&r.parts[0]&&r.parts[0].weekly)||db.settings.defaultWeekly||'',deposit:r.deposit||'',bwk:r.buyout?(r.weeks||''):'',bprice:r.buyout&&r.weeks?Math.round(buyoutTarget(r)/r.weeks):'',
+  price:r.buyout?buyoutTarget(r):'',pm1:false,pm2:false,pm3:false,first:'',inst:r.weekly||'',instN:r.weeks||'',bikeVal:150000,batVal:50000,act:{},kit:{},knote:{},keys:'',keysets:'',other:'',tact:{},dmgtxt:'',until:'',ccit:'Российская Федерация',cliv:'',cbplace:''};CT.show=false}
 function ctSet(k,v){CT.f[k]=v}
 function ctSet2(o,k,v){(CT.f[o]=CT.f[o]||{})[k]=v}
 function ctFreeBikes(){const busy=new Set(active().map(r=>r.bikeId));return orderBy(db.bikes.filter(b=>!busy.has(b.id)),b=>b.num)}
